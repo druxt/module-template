@@ -70,4 +70,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `vue-template-compiler` was pinned a patch behind `vue`, which made the test
   suite refuse to run with a version-mismatch error. Both are now on 2.7.16.
 
+### Security
+
+- Drupal core 11.4.15 and JSON:API Resources 1.10.0, for the security
+  advisories SA-CORE-2026-020 and SA-CONTRIB-2026-0417.
+
 [Unreleased]: https://github.com/druxt/module-template/commits/main
