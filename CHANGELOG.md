@@ -36,6 +36,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The example runs Drupal core 11.5.1. Its provisioning installs Olivero and sets
+  the front page, which the standard profile no longer does.
 - **BREAKING (for forks).** The toolchain is replaced rather than extended. The
   Node 14.x/16.x GitHub Actions matrix and the `npm i` install path are gone,
   replaced by a version pinned in `.mise.toml` and an install driven by the
