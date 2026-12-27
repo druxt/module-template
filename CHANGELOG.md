@@ -32,6 +32,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The example backend on Drupal 11, provisioned without Docker from a fresh
   `site:install` on SQLite, and generated and tested in both pipelines. The
   Drupal 9 site with its committed Tome export is gone.
+- Alphas before a stable release, published under `next` once a module turns
+  prerelease mode on. The release workflow and its scripts are the original that
+  other Druxt packages copy.
 - `AGENTS.md` and `CONTRIBUTING.md`.
 
 ### Changed

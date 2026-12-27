@@ -1,20 +1,22 @@
 ---
 name: Release
 
-# Publishes the package to npm. A module made from this template inherits both
-# channels and turns them on by completing the setup in RELEASING.md.
+# Publishes the package to npm, through two channels that stay off until the
+# setup in RELEASING.md is complete.
 #
 # dev: a push to a release branch that changes a changeset publishes a
-# snapshot under the `dev` dist-tag, such as 0.1.0-dev.20261030024907. Nothing
+# snapshot under the `dev` dist-tag, such as 1.0.0-dev.20261227031500. Nothing
 # is committed and no git tag is made. Install one with `<package>@dev`.
 #
 # release: while changesets are pending, a "version packages" pull request
 # stays open against the release branch. Merging it is the release decision.
 # The push that follows finds a version that is not released yet, publishes
-# it, and creates a `<package>@<version>` tag and a GitHub Release.
+# it, and creates a `<package>@<version>` tag and a GitHub Release. While
+# `.changeset/pre.json` is in prerelease mode the version is a prerelease, such
+# as 1.0.0-alpha.0. It takes the `next` dist-tag, so `latest` doesn't move.
 #
-# A release branch is named for its major, such as `0.x` or `1.x`, matched by
-# pattern so a branch cut on demand is not invisible here.
+# A release branch ends in `.x`, such as `0.x` or `1.0.x`, matched by pattern so
+# a branch cut on demand is not invisible here.
 #
 # Building and publishing are separate jobs. A build job runs repository code,
 # install scripts included, so it holds no publishing rights. It ends by
@@ -23,7 +25,11 @@ name: Release
 #
 # Publishing uses npm trusted publishing (OIDC), so there is no token. It stays
 # off until the repository variable NPM_PUBLISH is `true`. Until then the
-# packed tarball is the dry run, which is all this template itself ever does.
+# packed tarball is the dry run.
+#
+# This file and scripts/release-*.mjs are the same in every Druxt package, and
+# druxt/module-template has the original. What belongs to one package is in its
+# package.json and .changeset/, so change these files there first.
 
 on:
   push:
@@ -45,7 +51,8 @@ on:
       - .github/workflows/release.yml
       - .changeset/changelog.cjs
       - .changeset/config.json
-      - scripts/release-check.mjs
+      - .changeset/pre.json
+      - scripts/release-*.mjs
       - package.json
       - package-lock.json
   workflow_dispatch:
@@ -66,6 +73,7 @@ jobs:
   # out.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -107,6 +115,7 @@ jobs:
     needs: changes
     if: ${{ !github.event.repository.fork && needs.changes.outputs.changeset == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -126,22 +135,22 @@ jobs:
 
       - run: npm ci
 
+      # This also leaves prerelease mode, which a snapshot cannot be cut in,
+      # and drops the changesets an earlier prerelease already has. The
+      # checkout is thrown away, so it changes nothing on the branch.
       - name: Count pending changesets
         id: pending
         run: |
-          count=$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l)
+          count=$(node scripts/release-snapshot.mjs)
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Pending changesets: $count" >> "$GITHUB_STEP_SUMMARY"
 
-      # A snapshot cannot be cut in pre mode. The checkout is thrown away, so
-      # dropping the marker here changes nothing on the branch. An empty
-      # changeset releases nothing and leaves the version as it was, so only
-      # a version that changed goes on to be packed.
+      # An empty changeset releases nothing and leaves the version as it was,
+      # so only a version that changed goes on to be packed.
       - name: Version the snapshot
         id: snapshot
         if: steps.pending.outputs.count != '0'
         run: |
-          rm -f .changeset/pre.json
           before=$(node -p "require('./package.json').version")
           npx changeset version --snapshot dev
           after=$(node -p "require('./package.json').version")
@@ -151,23 +160,45 @@ jobs:
             echo "No changeset releases the package, so there is no snapshot." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A push packs a snapshot or nothing. A pull request is the rehearsal, so
+      # with no snapshot it packs the version as it is. The dev job doesn't run
+      # there, and reads only the version above.
+      - name: Choose what to pack
+        id: pack
+        env:
+          VERSION: ${{ steps.snapshot.outputs.version }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -n "$VERSION" ] || [ "$EVENT" = pull_request ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build
-        if: steps.snapshot.outputs.version != ''
+        if: steps.pack.outputs.ready == 'true'
         run: npm run build
 
+      # npm can have a version that no changeset moved, so the rehearsal of one
+      # leaves npm out of the check.
       - name: Check the release
-        if: steps.snapshot.outputs.version != ''
-        run: npm run release:check
+        if: steps.pack.outputs.ready == 'true'
+        env:
+          VERSION: ${{ steps.snapshot.outputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            npm run release:check
+          else
+            npm run release:check -- --offline
+          fi
 
       - name: Pack the tarball
-        if: steps.snapshot.outputs.version != ''
+        if: steps.pack.outputs.ready == 'true'
         run: |
           mkdir dev-package
           npm pack --pack-destination dev-package
           echo "Packed $(node -p "require('./package.json').version")" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        if: steps.snapshot.outputs.version != ''
+        if: steps.pack.outputs.ready == 'true'
         with:
           name: dev-package
           path: dev-package
@@ -188,6 +219,7 @@ jobs:
       vars.NPM_PUBLISH == 'true' &&
       needs.snapshot.outputs.version != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write
     steps:
@@ -211,6 +243,14 @@ jobs:
         shell: bash
         run: |
           for file in dev-package/*.tgz; do
+            # The job that packed this runs repository code, and nobody approves
+            # this one. A version npm has can never be published again, so
+            # anything but a snapshot would take a release's number.
+            version="$(npm pack "./$file" --dry-run --json --ignore-scripts | jq -r '.[0].version')"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
+              echo "::error::$version is not a development version, so it was not published."
+              exit 1
+            fi
             npm publish "./$file" --tag dev --access public
           done
           echo "Published under the dev tag." >> "$GITHUB_STEP_SUMMARY"
@@ -222,6 +262,7 @@ jobs:
   version:
     if: ${{ !github.event.repository.fork && github.event_name == 'push' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -287,6 +328,7 @@ jobs:
     needs: version
     if: needs.version.outputs.pending == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -314,11 +356,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="$(node -p "const p = require('./package.json'); p.name + '@' + p.version")"
-          if [ -n "$(node scripts/release-check.mjs --unpublished)" ]; then
+          # A new package is 0.0.0 until its first version pull request merges.
+          # Without this, starting prerelease mode before the first changeset
+          # would send 0.0.0 to `latest`.
+          if [ "${tag##*@}" = 0.0.0 ]; then
+            echo "The package has no version to release yet."
+            exit 0
+          fi
+          # An unanswered registry must not read as "npm has it". That answer
+          # sends the check below into --offline, which drops the rule keeping
+          # a version above the published top of its major.
+          if ! unpublished="$(node scripts/release-check.mjs --unpublished)"; then
+            echo "Could not ask npm what it has for $tag." >&2
+            exit 1
+          fi
+          if [ -n "$unpublished" ]; then
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
             echo "$tag is not on npm yet."
           elif ! gh release view "$tag" > /dev/null 2>&1; then
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "on-npm=true" >> "$GITHUB_OUTPUT"
             echo "$tag is on npm, but has no GitHub Release yet."
           else
             echo "$tag is already released."
@@ -329,15 +386,30 @@ jobs:
       - name: Choose the npm dist-tag
         id: dist-tag
         if: steps.unreleased.outputs.tag != ''
-        run: echo "dist-tag=$(node scripts/release-check.mjs --dist-tag)" >> "$GITHUB_OUTPUT"
+        # On its own line, so a lookup that fails stops the job. Inside the
+        # echo it would leave the tag empty.
+        run: |
+          tag="$(node scripts/release-check.mjs --dist-tag)"
+          echo "dist-tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Build
         if: steps.unreleased.outputs.tag != ''
         run: npm run build
 
+      # When npm already has the version and only the GitHub Release is
+      # missing, the registry rules have nothing left to decide, and the rule
+      # against republishing a version would reject this one for being exactly
+      # what it is. The rest of the checks still run.
       - name: Check the release
         if: steps.unreleased.outputs.tag != ''
-        run: npm run release:check
+        env:
+          ON_NPM: ${{ steps.unreleased.outputs.on-npm }}
+        run: |
+          if [ "$ON_NPM" = true ]; then
+            npm run release:check -- --offline
+          else
+            npm run release:check
+          fi
 
       # The tarball and the release notes travel together, so the publishing
       # job needs nothing from the repository.
@@ -375,6 +447,7 @@ jobs:
     needs: pack
     if: needs.pack.outputs.tag != '' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Pauses for a required reviewer before anything reaches npm.
     environment: release
     permissions:
@@ -403,17 +476,69 @@ jobs:
           TAG: ${{ needs.pack.outputs.tag }}
           DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
         run: |
+          name="${TAG%@*}"
+          version="${TAG##*@}"
+          # Whether this version ends up holding npm's `latest`. GitHub's own
+          # latest marker follows it, and DIST_TAG cannot answer it: that was
+          # chosen before this job waited for its reviewer, and a newer major
+          # can have published in the meantime.
+          latest=false
           if [ -n "$(npm view "$TAG" version 2>/dev/null)" ]; then
             state="already on npm"
+            # Nothing is published on this path, so npm's own check never
+            # runs. Ask the registry which version holds `latest` now, and
+            # stop if it will not say: the step below creates the Release, and
+            # a Release that exists is never looked at again, so a guess here
+            # would stick. Stopping leaves the rerun able to get it right.
+            if ! npm_latest="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
+              echo "Could not read which version holds npm's latest for $name." >&2
+              exit 1
+            fi
+            [ "$npm_latest" = "$version" ] && latest=true
           else
-            npm publish ./release-package/*.tgz --access public --tag "$DIST_TAG"
+            if [ "$DIST_TAG" = latest ]; then
+              # No tag, so npm applies `latest` itself and refuses when a
+              # higher version already holds it. An explicit --tag would skip
+              # that check and move `latest` back to the older version. Past
+              # this line npm has applied it, or the publish failed the job.
+              if ! npm publish ./release-package/*.tgz --access public; then
+                message="The publish failed. If npm refused to apply latest implicitly, a higher version"
+                message+=" took it while this job waited for its reviewer. Re-run all jobs, not only the"
+                message+=" failed ones, so the pack job chooses the dist-tag again."
+                echo "::error::$message"
+                exit 1
+              fi
+              latest=true
+              # Another branch can publish a higher version right after. npm can
+              # also answer with the version before this one for a moment, so
+              # only a higher one counts.
+              held="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
+              held="${held%%-*}"
+              if [ -n "$held" ] && [ "$held" != "${version%%-*}" ] \
+                && [ "$(printf '%s\n' "$held" "${version%%-*}" | sort -V | tail -n 1)" = "$held" ]; then
+                latest=false
+              fi
+            else
+              # An older major's tag, such as `latest-1`. An explicit tag skips
+              # npm's own check, and another branch can have moved this one on
+              # while the job waited for its reviewer.
+              if [[ "$DIST_TAG" == latest-* ]]; then
+                held="$(npm view "$name" "dist-tags.$DIST_TAG" 2>/dev/null)" || {
+                  echo "Could not read which version holds npm's $DIST_TAG for $name." >&2
+                  exit 1
+                }
+                if [ -n "$held" ] && [ "$(printf '%s\n' "$held" "$version" | sort -V | tail -n 1)" = "$held" ]; then
+                  echo "::error::npm's $DIST_TAG is already $held, so $version was not published."
+                  exit 1
+                fi
+              fi
+              npm publish ./release-package/*.tgz --access public --tag "$DIST_TAG"
+            fi
             state="published"
           fi
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            # Only a release npm calls latest is GitHub's latest too.
-            flags=(--latest=false)
-            [ "$DIST_TAG" = latest ] && flags=(--latest)
+            flags=(--latest="$latest")
             [ "$DIST_TAG" = next ] && flags+=(--prerelease)
             gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file release-package/notes.md "${flags[@]}"
           fi
-          echo "- $TAG ($state, \`$DIST_TAG\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $TAG ($state, \`$DIST_TAG\`, latest=$latest)" >> "$GITHUB_STEP_SUMMARY"

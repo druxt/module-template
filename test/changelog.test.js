@@ -285,3 +285,12 @@ test('a bare URL ends at the bracket or parenthesis that closes it', async () =>
       expect(line).toMatch(new RegExp(`\\[#${n}\\]\\(.*\\/issues\\/${n}\\)`))
   }
 })
+
+test('a first word that every object has is not taken for a verb', async () => {
+  const line = await getReleaseLine({
+    summary: 'fix: constructor keeps the options',
+    commit: LATER,
+  })
+  expect(line).toContain('Constructor keeps the options')
+  expect(line).not.toContain('native code')
+})

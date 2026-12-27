@@ -45,19 +45,41 @@ describe('release-check', () => {
     })
   })
 
-  test.each(['workspace:*', 'link:../druxt', 'file:../druxt'])(
-    'refuses the specifier %s',
-    (range) => {
-      write({ name: 'x', version: '1.0.0', peerDependencies: { druxt: range } })
+  test.each([
+    'workspace:*',
+    'link:../druxt',
+    'file:../druxt',
+    'git+file:///srv/druxt',
+    'github:druxt/druxt.js',
+    '../druxt',
+    '~/druxt',
+    '/srv/druxt',
+  ])('refuses the specifier %s', (range) => {
+    write({ name: 'x', version: '1.0.0', peerDependencies: { druxt: range } })
+    const result = run('--skip-files')
+    expect(result.status).toBe(1)
+    expect(result.out).toContain('does not resolve from npm')
+  })
+
+  test.each(['1.0', 'v1.0.0', '01.0.0', '1.0.0-alpha..1', '1.0.0-alpha.01'])(
+    'refuses %s, which is not a version',
+    (version) => {
+      write({ name: 'x', version })
       const result = run('--skip-files')
       expect(result.status).toBe(1)
-      expect(result.out).toContain('does not resolve from npm')
+      expect(result.out).toContain('is not a valid version')
     }
   )
 
-  test('refuses an invalid version', () => {
-    write({ name: 'x', version: '1.0' })
-    expect(run('--skip-files').out).toContain('is not a valid version')
+  test('takes build metadata, which npm leaves out of a version', () => {
+    write({ name: 'x', version: '1.0.0+build.1' })
+    expect(run('--skip-files').status).toBe(0)
+    write(
+      { name: 'x', version: '1.0.0-alpha.1+build.1' },
+      { latest: '1.0.0-alpha.1', versions: ['1.0.0-alpha.1'] }
+    )
+    expect(run('--skip-files').out).toContain('is already published')
+    expect(run('--unpublished').out).toBe('')
   })
 
   test('refuses a version below the published one', () => {
@@ -131,12 +153,23 @@ describe('release-check', () => {
     expect(run('--skip-files').status).toBe(0)
   })
 
-  test('passes an already published version, because publish skips it', () => {
+  test('refuses a version that is already published', () => {
     write(
       { name: 'x', version: '1.2.0' },
       { latest: '1.2.0', versions: ['1.2.0'] }
     )
-    expect(run('--skip-files').status).toBe(0)
+    const result = run('--skip-files')
+    expect(result.status).toBe(1)
+    expect(result.out).toContain('1.2.0 is already published')
+  })
+
+  test('passes each alpha after the last, and a snapshot beside them', () => {
+    const versions = ['1.0.0-alpha.0', '1.0.0-dev.20261227000000']
+    const record = { latest: '1.0.0-alpha.0', versions }
+    for (const version of ['1.0.0-alpha.1', '1.0.0-dev.20261228000000']) {
+      write({ name: 'x', version }, record)
+      expect(run('--skip-files').status).toBe(0)
+    }
   })
 
   test('passes a package npm has never seen', () => {
@@ -193,6 +226,8 @@ describe('release-check', () => {
     ['2.0.0', 'latest', { latest: '2.0.0-beta.1', versions: ['2.0.0-beta.1'] }],
     ['0.1.0', 'latest', null],
     ['1.9.1', 'latest-1', { latest: '2.0.0', versions: ['1.9.0', '2.0.0'] }],
+    ['1.0.0-alpha.0', 'next', null],
+    ['1.0.0', 'latest', { latest: '1.0.0-alpha.3', versions: [] }],
     ['2.1.0-beta.0', 'next', { latest: '2.0.0', versions: ['2.0.0'] }],
   ])('--dist-tag publishes %s as %s', (version, tag, record) => {
     write({ name: 'x', version }, record)

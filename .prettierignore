@@ -7,6 +7,8 @@ playwright-report/
 example/drupal/
 package-lock.json
 CHANGELOG.md
+# Written by `changeset`, in a layout of its own.
+.changeset/pre.json
 **/__snapshots__/
 
 # Pipeline definitions are owned by yamllint, not prettier. The two disagree on
