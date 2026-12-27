@@ -229,6 +229,11 @@ describe('release-check', () => {
     ['1.0.0-alpha.0', 'next', null],
     ['1.0.0', 'latest', { latest: '1.0.0-alpha.3', versions: [] }],
     ['2.1.0-beta.0', 'next', { latest: '2.0.0', versions: ['2.0.0'] }],
+    // A first version packed by hand has `latest`, whatever its numbers.
+    ['0.1.0', 'latest', { latest: '1.0.0-dev.1', versions: ['1.0.0-dev.1'] }],
+    ['1.0.0-alpha.1', 'next', { next: '1.0.0-alpha.0', versions: [] }],
+    ['1.3.0-alpha.0', 'next-1', { next: '2.0.0-alpha.4', versions: [] }],
+    ['2.0.0-alpha.0', 'next', { next: '1.3.0-alpha.0', versions: [] }],
   ])('--dist-tag publishes %s as %s', (version, tag, record) => {
     write({ name: 'x', version }, record)
     expect(run('--dist-tag').out).toBe(`${tag}\n`)

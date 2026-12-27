@@ -79,20 +79,29 @@ const highestStableOfMajor = (versions, major) =>
     )
 
 /**
- * Picks the npm dist-tag for a stable publish. npm moves `latest` to whatever
- * it publishes without a tag, and refuses to when the version is a prerelease
- * or lower than `latest`, so those take a tag of their own.
+ * Picks the npm dist-tag for a publish. npm moves `latest` to whatever it
+ * publishes without a tag, and refuses to when the version is a prerelease or
+ * lower than `latest`, so those take a tag of their own. A prerelease that has
+ * `latest`, as a package's first version does, gives way to any stable one.
  *
  * @param {string} version - The version to publish.
- * @param {object|null} record - `{ latest, versions }` from npm, or `null` when unpublished.
- * @returns {string} `next` for a prerelease, `latest-<major>` below `latest`, else `latest`.
+ * @param {object|null} record - `{ latest, next, versions }` from npm, or `null` when unpublished.
+ * @returns {string} `next` for a prerelease, or `next-<major>` when a newer major has it. `latest-<major>` below `latest`, else `latest`.
  */
 export function distTag(version, record) {
   const parsed = parseVersion(version)
-  if (parsed.prerelease) return 'next'
+  const [major] = parsed.core
+  if (parsed.prerelease) {
+    const next = record && record.next && parseVersion(record.next)
+    return next && major < next.core[0] ? `next-${major}` : 'next'
+  }
   const latest = record && parseVersion(record.latest)
-  if (latest && compareCores(parsed.core, latest.core) < 0) {
-    return `latest-${parsed.core[0]}`
+  if (
+    latest &&
+    !latest.prerelease &&
+    compareCores(parsed.core, latest.core) < 0
+  ) {
+    return `latest-${major}`
   }
   return 'latest'
 }
@@ -167,7 +176,7 @@ export function checkManifest({ manifest, dir, record, files = true }) {
  * Fetches the published versions of a package.
  *
  * @param {string} name - The package name.
- * @returns {Promise<object|null>} `{ latest, versions }`, or `null` when npm has no such package.
+ * @returns {Promise<object|null>} `{ latest, next, versions }`, or `null` when npm has no such package.
  */
 export function fetchRecord(name) {
   const url = `https://registry.npmjs.org/${name.replace(/\//g, '%2f')}`
@@ -198,6 +207,7 @@ export function fetchRecord(name) {
           const data = JSON.parse(body)
           resolve({
             latest: data['dist-tags'].latest,
+            next: data['dist-tags'].next,
             versions: Object.keys(data.versions),
           })
         })

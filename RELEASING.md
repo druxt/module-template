@@ -89,6 +89,8 @@ A pull request that changes the release tooling rehearses the `snapshot` job onl
 
 Rerun **all** jobs, not only the failed one. The `pack` job chooses the dist-tag, so a rerun of the failed job alone keeps the old choice.
 
+A rerun can't publish an alpha once a newer one has `next`. It stops, and the newer alpha has the same changes.
+
 A version counts as released once npm has it and its GitHub Release exists. If a run stops between the two, the rerun skips the publish and creates the missing Release.
 
 ## One-time setup

@@ -494,7 +494,8 @@ jobs:
               echo "Could not read which version holds npm's latest for $name." >&2
               exit 1
             fi
-            [ "$npm_latest" = "$version" ] && latest=true
+            # npm leaves build metadata out of a version.
+            [ "$npm_latest" = "${version%%+*}" ] && latest=true
           else
             if [ "$DIST_TAG" = latest ]; then
               # No tag, so npm applies `latest` itself and refuses when a
@@ -513,16 +514,17 @@ jobs:
               # also answer with the version before this one for a moment, so
               # only a higher one counts.
               held="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
-              held="${held%%-*}"
-              if [ -n "$held" ] && [ "$held" != "${version%%-*}" ] \
-                && [ "$(printf '%s\n' "$held" "${version%%-*}" | sort -V | tail -n 1)" = "$held" ]; then
+              # A prerelease there is the one this version took it from.
+              core="${version%%+*}"
+              if [ -n "$held" ] && [[ "$held" != *-* ]] && [ "$held" != "$core" ] \
+                && [ "$(printf '%s\n' "$held" "$core" | sort -V | tail -n 1)" = "$held" ]; then
                 latest=false
               fi
             else
-              # An older major's tag, such as `latest-1`. An explicit tag skips
-              # npm's own check, and another branch can have moved this one on
-              # while the job waited for its reviewer.
-              if [[ "$DIST_TAG" == latest-* ]]; then
+              # An older major's tag, such as `latest-1`, or a prerelease's. An
+              # explicit tag skips npm's own check, and another run can have
+              # moved this one on while the job waited for its reviewer.
+              if [[ "$DIST_TAG" == latest-* || "$DIST_TAG" == next* ]]; then
                 held="$(npm view "$name" "dist-tags.$DIST_TAG" 2>/dev/null)" || {
                   echo "Could not read which version holds npm's $DIST_TAG for $name." >&2
                   exit 1
@@ -538,7 +540,7 @@ jobs:
           fi
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             flags=(--latest="$latest")
-            [ "$DIST_TAG" = next ] && flags+=(--prerelease)
+            [[ "$DIST_TAG" == next* ]] && flags+=(--prerelease)
             gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file release-package/notes.md "${flags[@]}"
           fi
           echo "- $TAG ($state, \`$DIST_TAG\`, latest=$latest)" >> "$GITHUB_STEP_SUMMARY"
