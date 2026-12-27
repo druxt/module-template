@@ -120,10 +120,13 @@ description_state="no description"
 # past that point is in text this job never sees. The API serves the whole
 # description, as check-attribution.sh reads it.
 api_description=""
-if [ -n "${GITLAB_API_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ] \
-  && [ -n "${CI_PROJECT_ID:-}" ] && [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-  url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}"
-  payload="$(curl -sSf --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$url" 2>/dev/null || true)"
+# A fork's pipeline runs in the fork, and the merge request is in the target.
+project="${CI_MERGE_REQUEST_PROJECT_ID:-${CI_PROJECT_ID:-}}"
+if [ -z "${MERGE_REQUEST_DESCRIPTION+x}" ] \
+  && [ -n "${GITLAB_API_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ] \
+  && [ -n "$project" ] && [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+  url="${CI_API_V4_URL}/projects/${project}/merge_requests/${CI_MERGE_REQUEST_IID}"
+  payload="$(curl -sSf --max-time 15 --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$url" 2>/dev/null || true)"
   if [ -n "$payload" ] && command -v python3 >/dev/null 2>&1; then
     api_description="$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("description") or "")')" || api_description=""
   fi

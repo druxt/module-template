@@ -59,6 +59,18 @@ describe('findPrivateRefs', () => {
     expect(hostsIn('http://[fe80::1]/')).toEqual(['fe80::1'])
   })
 
+  test('keeps the colons an IPv6 address ends with', () => {
+    expect(hostsIn('deploy@[fc00::]:team/repo.git')).toEqual(['fc00::'])
+    expect(hostsIn('https://[fc00::]/x')).toEqual(['fc00::'])
+    expect(hostsIn('Ask 10.0.0.8, or https://10.0.0.8.')).toEqual(['10.0.0.8'])
+  })
+
+  test('reads on past an address with too many groups', () => {
+    expect(
+      hostsIn('deploy@[1:2:3:4:5:6:7:8::9]:repo.git https://10.0.0.8/x')
+    ).toEqual(['10.0.0.8'])
+  })
+
   test('leaves public hosts alone', () => {
     expect(hostsIn('https://druxtjs.org/docs')).toEqual([])
     expect(hostsIn('http://[2001:db8::1]/')).toEqual([])
