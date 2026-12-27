@@ -4,8 +4,7 @@
 #
 # GitHub Actions (.github/workflows/ci.yml) runs the same lint and test set,
 # because this repository is mirrored and releases are cut there. Keep the two
-# in step: nothing on the GitHub side lints that workflow, so lint:yaml here
-# runs actionlint over it in return.
+# in step.
 #
 # Secret scanning is gitleaks, not GitLab's Security/Secret-Detection template.
 # That template is an Ultimate-tier feature: on a non-Ultimate instance the
@@ -145,8 +144,8 @@ lint:audit:
     - npm run lint:audit
     - section_end "audit"
 
-# yamllint covers this file; actionlint covers the GitHub workflow, which
-# nothing on the GitHub side lints before a push.
+# yamllint covers this file and the GitHub workflows; actionlint covers the
+# workflows alone.
 lint:yaml:
   stage: lint
   image: python:3.12-slim
@@ -181,10 +180,18 @@ lint:commit:
     GIT_DEPTH: 0
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    # A push to a release branch has its own new commits checked. The push that
+    # creates one has no commit to start from.
+    - if: $CI_COMMIT_BRANCH =~ /\.x$/ && $CI_COMMIT_BEFORE_SHA !~ /^0+$/
   script:
     - section_start "commitlint" "Validating commit messages"
-    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-    - npm run lint:commit -- --from "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --to HEAD --verbose
+    - |
+      from="$CI_COMMIT_BEFORE_SHA"
+      if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        from="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      fi
+      npm run lint:commit -- --from "$from" --to HEAD --verbose
     - section_end "commitlint"
 
 # The work is the author's. No commit, merge request description or tracked

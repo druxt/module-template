@@ -15,7 +15,7 @@
       "pinDigests": true
     },
     {
-      "description": "Freeze the build-stack boundary. These are pinned deliberately and bumped only as part of a coordinated upgrade, not by routine automation.",
+      "description": "Freeze the build stack and the linters. These are pinned deliberately and bumped only as part of a coordinated upgrade, not by routine automation.",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "node",
@@ -23,6 +23,13 @@
         "jest",
         "eslint",
         "vue-template-compiler",
+        "cspell",
+        "eslint-config-prettier",
+        "eslint-plugin-nuxt",
+        "eslint-plugin-vue",
+        "knip",
+        "markdownlint-cli2",
+        "prettier",
         "@commitlint/cli",
         "@commitlint/config-conventional"
       ],

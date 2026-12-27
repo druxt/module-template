@@ -18,7 +18,8 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { readdirSync, realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)))
@@ -45,6 +46,33 @@ try {
 try {
   if (realpathSync(top) !== root) process.exit(0)
 } catch {
+  process.exit(0)
+}
+
+const git = (...args) =>
+  execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+
+// Hooks somebody already has stay in charge, whether from a setting of their
+// own or as files in the repository's own hooks directory.
+const current = () => {
+  try {
+    return git('config', '--get', 'core.hooksPath')
+  } catch {
+    // Not set, so git reads the repository's own directory.
+  }
+  try {
+    const own = git('rev-parse', '--git-path', 'hooks')
+    const names = readdirSync(resolve(root, own))
+    return names.some((name) => !name.endsWith('.sample')) ? own : ''
+  } catch {
+    return ''
+  }
+}
+const hooks = current()
+if (hooks === '.githooks') process.exit(0)
+if (hooks) {
+  console.log(`Git already has hooks in ${hooks}, so they were left alone.`)
+  console.log('Run `npm run hooks:install` to use .githooks/ instead.')
   process.exit(0)
 }
 
