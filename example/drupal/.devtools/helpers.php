@@ -120,6 +120,8 @@ function dotenv_write_var(string $key, string $value, string $file = '../.env'):
     array_pop($lines);
   }
 
+  // One assignment stays, where the first one was. A reader that takes the first
+  // match and one that takes the last then agree.
   $replace_index = NULL;
   foreach ($lines as $i => $line) {
     $trimmed = trim($line);
@@ -128,8 +130,14 @@ function dotenv_write_var(string $key, string $value, string $file = '../.env'):
     }
 
     [$existing_key] = explode('=', $trimmed, 2);
-    if (trim($existing_key) === $key) {
+    if (trim($existing_key) !== $key) {
+      continue;
+    }
+    if ($replace_index === NULL) {
       $replace_index = $i;
+    }
+    else {
+      unset($lines[$i]);
     }
   }
 
@@ -250,8 +258,9 @@ function find_free_port(int $start = 8888, int $max_attempts = 100): int {
  * Prefers the pidfile written at start time, falling back to whatever is
  * bound to the dev port for servers started before the pidfile existed
  * (or via WEBSERVER_PORT changes). Every candidate PID is verified to
- * still be a PHP dev server before it is signalled - the OS reuses PIDs,
- * and the port may hold an unrelated service.
+ * still be this checkout's PHP dev server before it is signalled - the OS
+ * reuses PIDs, and the port may hold an unrelated service or the server of
+ * another checkout.
  */
 function stop_webserver(string $port): void {
   $pid_file = server_pid_file();
@@ -276,9 +285,11 @@ function stop_webserver(string $port): void {
     }
   }
 
-  $targets = array_filter(array_unique($candidates), function (int $pid): bool {
+  $docroot = realpath('web');
+  $targets = array_filter(array_unique($candidates), function (int $pid) use ($docroot): bool {
     $command = trim((string) @shell_exec(sprintf('ps -p %d -o command= 2>/dev/null', $pid)));
-    return $command !== '' && str_contains($command, 'php') && str_contains($command, '-S');
+    return str_contains($command, 'php') && str_contains($command, '-S')
+      && $docroot !== FALSE && process_cwd($pid) === $docroot;
   });
   if ($targets === []) {
     return;
@@ -297,14 +308,50 @@ function stop_webserver(string $port): void {
 }
 
 /**
+ * The working directory of a process, or '' if it cannot be read.
+ */
+function process_cwd(int $pid): string {
+  $link = @readlink(sprintf('/proc/%d/cwd', $pid));
+  if ($link !== FALSE) {
+    return $link;
+  }
+
+  // macOS has no /proc.
+  $out = (string) @shell_exec(sprintf('lsof -a -p %d -d cwd -Fn 2>/dev/null', $pid));
+  return preg_match('/^n(.+)$/m', $out, $matches) ? $matches[1] : '';
+}
+
+/**
+ * Path of a temporary file that belongs to this checkout.
+ *
+ * A fixed name is shared by every clone of this repo on the machine: one
+ * checkout's `stop` would kill another's server, and its `provision` would
+ * delete another's database. cwd is stable here - every .devtools script runs
+ * from drupal/.
+ */
+function checkout_file(string $name, string $extension): string {
+  return sprintf('/tmp/druxt-module-template-drupal-%s-%s.%s', $name, hash('sha256', (string) getcwd()), $extension);
+}
+
+/**
  * Path of the pidfile tracking the dev webserver process.
  */
 function server_pid_file(): string {
-  // Unique per checkout: a fixed name is shared by every clone of this
-  // repo on the machine, letting one checkout's `stop` kill another
-  // checkout's server (the pidfile written last wins). cwd is stable
-  // here - every .devtools script runs from drupal/.
-  return sprintf('/tmp/druxt-module-template-drupal-php-server-%s.pid', hash('sha256', (string) getcwd()));
+  return checkout_file('php-server', 'pid');
+}
+
+/**
+ * Path of the dev webserver's log.
+ */
+function server_log_file(): string {
+  return checkout_file('php-server', 'log');
+}
+
+/**
+ * Path of the SQLite database, which DB_FILE overrides.
+ */
+function database_file(): string {
+  return resolve_env_value('DB_FILE', checkout_file('site', 'sqlite'))[0];
 }
 
 /**

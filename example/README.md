@@ -25,6 +25,9 @@ The dev container does all of this on creation.
 
 ## Tests against it
 
+On a machine that has not run Playwright before, install its browser once with
+`npx playwright install --with-deps chromium`. The dev container has it.
+
 `npm run test:e2e` runs Playwright against the example. With no
 `PLAYWRIGHT_BASE_URL` it starts the dev server itself, so the backend has to be
 up. The pipelines generate the example (`npm run example:generate`) and serve

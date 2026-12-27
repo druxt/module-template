@@ -12,6 +12,9 @@ web/libraries/
 # Ignore sensitive information
 web/sites/*/settings.local.php
 
+# Written by .devtools/provision and by DDEV, with the database and a hash salt
+web/sites/*/settings.php
+
 # Ignore Drupal's file directory
 web/sites/*/files/
 !web/sites/default/files/.gitkeep

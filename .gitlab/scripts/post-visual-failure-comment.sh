@@ -20,6 +20,8 @@
 #   CI_MERGE_REQUEST_IID required. Only set on merge-request pipelines.
 #   CI_JOB_NAME          used to key the marker, so two visual jobs (say
 #                        viewports and SEO) do not overwrite each other.
+#   CI_JOB_STATUS        set by GitLab in after_script. The previous note is
+#                        removed on `success` and nothing else.
 #   CI_COMMIT_SHORT_SHA  reported in the note, so a reader knows which render.
 
 set -uo pipefail
@@ -47,6 +49,12 @@ while IFS= read -r file; do
 done < <(find "$results_dir" -name '*-actual.png' -type f | sort)
 
 if [ ${#failed_renders[@]} -eq 0 ]; then
+  # A job that failed before its first screenshot has nothing to show either,
+  # and says nothing about whether the last failure is fixed.
+  if [ "${CI_JOB_STATUS:-}" != "success" ]; then
+    echo "No renders, and the job did not pass; leaving any earlier note."
+    exit 0
+  fi
   echo "No visual failures."
   # Remove a note left by an earlier run, so a fixed failure stops showing.
   bash "$script_dir/delete-mr-note.sh" "$marker" || true
@@ -87,6 +95,7 @@ process.stdout.write(markdown);
 }
 
 body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
 {
   echo "$marker"
   echo "### Visual failures: \`${job}\` at \`${CI_COMMIT_SHORT_SHA:-unknown}\`"
@@ -124,4 +133,3 @@ body_file="$(mktemp)"
 } > "$body_file"
 
 bash "$script_dir/upsert-mr-note.sh" "$marker" "$body_file"
-rm -f "$body_file"
