@@ -190,6 +190,11 @@ lint:commit:
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
         from="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      # After a force-push, the commit before it can be out of reach. GitLab
+      # may still have it. If not, the last commit alone is checked.
+      elif ! git cat-file -e "$from^{commit}" 2>/dev/null && ! git fetch origin "$from"; then
+        echo "The commit before this push is gone, so only the last commit is checked."
+        from="HEAD~1"
       fi
       npm run lint:commit -- --from "$from" --to HEAD --verbose
     - section_end "commitlint"

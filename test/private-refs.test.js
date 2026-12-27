@@ -90,7 +90,7 @@ describe('findPrivateRefs', () => {
   })
 
   test('finds a host with no dot in its name', () => {
-    expect(hostsIn('https://buildserver/project')).toEqual(['buildserver'])
+    expect(hostsIn('https://intranet/project')).toEqual(['intranet'])
     expect(hostsIn('private://css/a.css public://image.png')).toEqual([])
   })
 
@@ -99,6 +99,7 @@ describe('findPrivateRefs', () => {
     expect(hostsIn('git@gitlab.example.local:druxt/x.git')).toEqual([
       'gitlab.example.local',
     ])
+    expect(hostsIn('git@intranet:druxt/x.git')).toEqual(['intranet'])
     expect(hostsIn('git@github.com:druxt/x.git')).toEqual([])
   })
 
@@ -106,6 +107,7 @@ describe('findPrivateRefs', () => {
     // The SCP pattern needs a colon and a path after the host, which is what
     // keeps `10.0.0` here from reading as an RFC1918 address.
     expect(hostsIn('eslint@10.0.0')).toEqual([])
+    expect(hostsIn('git@latest git@2 git@npm:other')).toEqual([])
     expect(hostsIn('node@16.20.1 yarn@1.22.22 @druxt/dui@0.1.0')).toEqual([])
     expect(hostsIn('a@npm:b @x/a@file:vendor image@sha256:0a1b')).toEqual([])
   })

@@ -76,7 +76,7 @@ const PRIVATE_HOST = [
 // The bracket class takes dots as well as hex: an IPv4-mapped literal such as
 // [::ffff:10.0.0.8] is a bracketed host that carries an RFC1918 address.
 const URL_HOST =
-  /(?:[a-z][a-z0-9+.-]*(?<!\b(?:porcelain|private|public|temporary)):\/\/(?:[^/@\s]*@)?|\bgit@)(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)/g
+  /(?:[a-z][a-z0-9+.-]*(?<!\b(?:porcelain|private|public|temporary)):\/\/(?:[^/@\s]*@)?)(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)/g
 
 /**
  * An SCP-style git remote, `user@host:path`.

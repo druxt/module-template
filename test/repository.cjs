@@ -4,11 +4,16 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
 // Git sets variables of its own for a hook, and the tests run in one. With
-// them, a command for a temporary repository would work on this one.
-const cleanEnv = () =>
-  Object.fromEntries(
+// them, a command for a temporary repository would work on this one. The
+// settings of the person running the tests, such as a hooks directory for
+// every repository, are left out too.
+const cleanEnv = () => ({
+  ...Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
-  )
+  ),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+})
 
 /**
  * An empty repository in a temporary directory, removed after the test file.
