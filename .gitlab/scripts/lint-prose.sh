@@ -50,6 +50,11 @@ vale="${VALE_BIN:-$(command -v vale 2>/dev/null || true)}"
 if [ -z "$vale" ] && [ -x "$root/.vale/bin/vale" ]; then
   vale="$root/.vale/bin/vale"
 fi
+# It runs from other directories below, so a relative path has to be made whole.
+case "$vale" in
+  "" | /*) ;;
+  *) vale="$PWD/$vale" ;;
+esac
 if [ -z "$vale" ] || [ ! -x "$vale" ]; then
   echo "[ERROR] vale is not installed. Run install-vale.sh .vale/bin .vale/styles in the repository root, or put vale on PATH." >&2
   exit 2
@@ -111,10 +116,40 @@ for sha in $shas; do
 done
 
 description_state="no description"
+# GitLab cuts CI_MERGE_REQUEST_DESCRIPTION at 2700 characters, so a finding
+# past that point is in text this job never sees. The API serves the whole
+# description, as check-attribution.sh reads it.
+api_description=""
+# An empty description is an answer too, so having one is counted by itself.
+have_api=0
+# A fork's pipeline runs in the fork, and the merge request is in the target.
+project="${CI_MERGE_REQUEST_PROJECT_ID:-${CI_PROJECT_ID:-}}"
+if [ -z "${MERGE_REQUEST_DESCRIPTION+x}" ] \
+  && [ -n "${GITLAB_API_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ] \
+  && [ -n "$project" ] && [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+  url="${CI_API_V4_URL}/projects/${project}/merge_requests/${CI_MERGE_REQUEST_IID}"
+  payload="$(curl -sSf --max-time 15 --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$url" 2>/dev/null || true)"
+  if [ -n "$payload" ] && command -v python3 >/dev/null 2>&1; then
+    if api_description="$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("description") or "")')"; then
+      have_api=1
+    fi
+  fi
+fi
+
 if [ -n "${MERGE_REQUEST_DESCRIPTION+x}" ]; then
   printf '%s\n' "$MERGE_REQUEST_DESCRIPTION" > "$inputs/merge-request.md"
   description_state="the merge request description"
+elif [ "$have_api" -eq 1 ]; then
+  printf '%s\n' "$api_description" > "$inputs/merge-request.md"
+  description_state="the merge request description"
 elif [ -n "${CI_MERGE_REQUEST_DESCRIPTION+x}" ]; then
+  # A pass over the first part of a description is not a pass, so a cut one is
+  # refused, as check-attribution.sh refuses it.
+  if [ "${#CI_MERGE_REQUEST_DESCRIPTION}" -ge 2700 ]; then
+    echo "[ERROR] CI_MERGE_REQUEST_DESCRIPTION is cut at 2700 characters, so the end of the description was not linted." >&2
+    echo "        Set a read-only GITLAB_API_TOKEN so the full description is fetched, or keep the description under 2700 characters." >&2
+    exit 2
+  fi
   printf '%s\n' "$CI_MERGE_REQUEST_DESCRIPTION" > "$inputs/merge-request.md"
   description_state="the merge request description"
 elif [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
@@ -162,25 +197,23 @@ fi
 
 # --- the repository's markdown -----------------------------------------------
 
-markdown=()
-if [ "$all" -eq 1 ]; then
-  mapfile -d '' -t markdown < <(git -C "$root" ls-files -z -- '*.md')
-elif [ -n "$base" ]; then
-  mapfile -d '' -t markdown < <(git -C "$root" diff -z --name-only --diff-filter=AMR "$base" HEAD -- '*.md')
-else
-  mapfile -d '' -t markdown < <(git -C "$root" diff-tree -z --no-commit-id -r --name-only --diff-filter=AMR HEAD -- '*.md')
-fi
+# Read one at a time: macOS has bash 3.2, which has no mapfile.
+list_markdown() {
+  if [ "$all" -eq 1 ]; then
+    git -C "$root" ls-files -z -- '*.md'
+  elif [ -n "$base" ]; then
+    git -C "$root" diff -z --name-only --diff-filter=AMR "$base" HEAD -- '*.md'
+  else
+    git -C "$root" diff-tree -z --no-commit-id -r --name-only --diff-filter=AMR HEAD -- '*.md'
+  fi
+}
 existing=()
-for f in "${markdown[@]}"; do
+while IFS= read -r -d '' f; do
   [ -f "$root/$f" ] && existing+=("$f")
-done
+done < <(list_markdown)
 
 if [ "${#existing[@]}" -gt 0 ]; then
-  glob=()
-  if [ -n "${PROSE_LINT_GLOB:-}" ]; then
-    glob=(--glob="$PROSE_LINT_GLOB")
-  fi
-  out="$(cd "$root" && "$vale" --config "$ini" --output=line "${glob[@]}" "${existing[@]}" 2>&1)"
+  out="$(cd "$root" && "$vale" --config "$ini" --output=line ${PROSE_LINT_GLOB:+--glob="$PROSE_LINT_GLOB"} "${existing[@]}" 2>&1)"
   rc=$?
   if [ -n "$out" ]; then
     printf '%s\n' "$out"

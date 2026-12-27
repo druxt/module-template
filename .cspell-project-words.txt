@@ -43,6 +43,7 @@ libxml
 libzip
 Licence
 lndo
+LOCKFILES
 markdownlint
 mise
 networkidle

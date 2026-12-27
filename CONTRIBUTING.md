@@ -10,9 +10,9 @@ starts from.
 npm install
 ```
 
-That installs dependencies and enables the git hooks. If you skipped install
-scripts, run `npm run hooks:install` by hand, or the hooks stay on disk doing
-nothing.
+That installs dependencies and enables the git hooks. It leaves hooks you already
+have alone, and says so. In that case, or if you skipped install scripts, run
+`npm run hooks:install` by hand, or the hooks stay on disk doing nothing.
 
 The toolchain is pinned in `.mise.toml`. With [mise](https://mise.jdx.dev)
 installed, `mise install` gives you the same Node the pipeline uses.
