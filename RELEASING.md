@@ -1,6 +1,6 @@
 # Releasing
 
-The package publishes to npm from `.github/workflows/release.yml`. Nobody runs `npm publish` by hand, except once for the first version. A module made from this template inherits the workflow, and turns it on with the [one-time setup](#one-time-setup).
+The package publishes to npm from `.github/workflows/release.yml`. Nobody runs `npm publish` by hand, except once for the first version. A module made from this template inherits the workflow, and turns it on with the [one-time setup](#one-time-setup). The template itself releases nothing.
 
 | Channel     | npm dist-tag | Version                | When it publishes                                                                              |
 | ----------- | ------------ | ---------------------- | ---------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ To follow the channel on a site, let Renovate track the tag:
 1. Merge pull requests that carry a changeset.
 2. The workflow opens a pull request titled `chore(release): version packages`, and keeps it up to date. It holds the version bump and the changelog entry.
 3. Merge that pull request when the release is ready. This is the release decision.
-4. The push that follows waits for a reviewer to approve the `release` environment, then publishes the new version to `latest`. It also creates a `<package>@<version>` tag, with a GitHub Release whose notes are that version's CHANGELOG entry.
+4. The push that follows publishes the new version to `latest`. Where the `release` environment has a reviewer, it waits for them first. It also creates a `<package>@<version>` tag, with a GitHub Release whose notes are that version's CHANGELOG entry.
 
 A release from an older major's branch publishes under its own tag: `1.9.1`, cut on `1.x` after `2.0.0`, goes to `latest-1`. GitHub does not mark its Release as the latest one.
 
@@ -108,6 +108,6 @@ Publishing uses npm trusted publishing, so there is no npm token to store or rot
    npm gives a package's first version the `latest` tag too, whatever `--tag` says. The first stable release takes `latest` over. If alphas come first, move it after the first one: `npm dist-tag add <package>@1.0.0-alpha.0 latest`.
 
 2. **Name the trusted publisher.** On the npm website, open the package, then **Settings**, then **Trusted publisher**. Choose GitHub Actions, and enter the organization, the repository and the workflow filename `release.yml`. Leave the environment empty, because the `dev` job publishes without one. Under **Allowed actions**, tick **Allow npm publish**: the workflow publishes directly, and a publisher limited to staged publishing refuses it.
-3. **Create the `release` environment** under the repository's **Settings**, then **Environments**. Add yourself, or the people who cut releases, as required reviewers, and allow the branch pattern `*.x` alone. Without a reviewer, nothing pauses before an alpha or a stable publish.
+3. **Limit the `release` environment**, if you want to. GitHub creates it at the first publish, with no limits, so merging the version pull request is the whole decision. Under the repository's **Settings**, then **Environments**, you can allow the branch pattern `*.x` alone, or add a reviewer who approves each publish.
 4. **Give the workflow a GitHub App** with read and write access to **Contents** and **Pull requests**, installed on the repository. Store its ID as the repository variable `RELEASE_APP_ID` and its private key as the secret `RELEASE_APP_PRIVATE_KEY`. GitHub doesn't run checks on a pull request opened with the workflow's own token, so a protected branch would never see them pass.
 5. **Turn publishing on.** Set the repository variable `NPM_PUBLISH` to `true`.

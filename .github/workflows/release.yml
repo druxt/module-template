@@ -262,8 +262,12 @@ jobs:
   # to the repository, and the changesets action leaves that token on disk, so
   # this job installs without scripts, runs nothing but the changesets tooling,
   # and builds and packs nothing. The pack job does that, read-only.
+  # A template repository releases nothing, so it skips this job and the two
+  # that follow it. A repository made from one is no template, and runs them.
   version:
-    if: ${{ !github.event.repository.fork && github.event_name == 'push' }}
+    if: >-
+      ${{ !github.event.repository.fork && !github.event.repository.is_template &&
+      github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -451,7 +455,7 @@ jobs:
     if: needs.pack.outputs.tag != '' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Pauses for a required reviewer before anything reaches npm.
+    # Pauses before anything reaches npm, where this environment has a reviewer.
     environment: release
     permissions:
       id-token: write
@@ -483,7 +487,7 @@ jobs:
           version="${TAG##*@}"
           # Whether this version ends up holding npm's `latest`. GitHub's own
           # latest marker follows it, and DIST_TAG cannot answer it: that was
-          # chosen before this job waited for its reviewer, and a newer major
+          # chosen in an earlier job, which can be a while ago, and a newer major
           # can have published in the meantime.
           latest=false
           if [ -n "$(npm view "$TAG" version 2>/dev/null)" ]; then
@@ -507,7 +511,7 @@ jobs:
               # this line npm has applied it, or the publish failed the job.
               if ! npm publish ./release-package/*.tgz --access public; then
                 message="The publish failed. If npm refused to apply latest implicitly, a higher version"
-                message+=" took it while this job waited for its reviewer. Re-run all jobs, not only the"
+                message+=" took it since the pack job ran. Re-run all jobs, not only the"
                 message+=" failed ones, so the pack job chooses the dist-tag again."
                 echo "::error::$message"
                 exit 1
@@ -526,7 +530,7 @@ jobs:
             else
               # An older major's tag, such as `latest-1`, or a prerelease's. An
               # explicit tag skips npm's own check, and another run can have
-              # moved this one on while the job waited for its reviewer.
+              # moved this one on since the pack job ran.
               if [[ "$DIST_TAG" == latest-* || "$DIST_TAG" == next* ]]; then
                 held="$(npm view "$name" "dist-tags.$DIST_TAG" 2>/dev/null)" || {
                   echo "Could not read which version holds npm's $DIST_TAG for $name." >&2
