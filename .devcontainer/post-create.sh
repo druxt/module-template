@@ -62,9 +62,10 @@ npm run example:setup
 
 # npm install enables the hooks via scripts/postinstall.mjs. Repeated here for
 # the case where the container was built with install scripts disabled, which
-# is a common hardening default.
+# is a common hardening default. The same script, so hooks that a checkout
+# already has stay in charge.
 echo "Enabling git hooks..."
-git config core.hooksPath .githooks
+node scripts/postinstall.mjs
 
 # OpenSSH forwards the host's LANG and LC_*, and bash warns on every start
 # when that locale is not generated here. This covers the usual English

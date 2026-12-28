@@ -129,11 +129,13 @@ api_write() {
 # The notes endpoint pages, newest first. Reading only the first page misses
 # the marker on a busy merge request, and the caller then posts a duplicate
 # instead of editing the note that is already there.
+# There is no limit on the pages for the same reason: the first empty one ends
+# the search, and a page that cannot be read is an error.
 find_note_id() {
   local marker="$1" url page id body
   url="$(notes_url)"
   page=1
-  while [ "$page" -le 20 ]; do
+  while true; do
     body="$(api_read "${url}?per_page=100&page=${page}")" || return 1
     case "$body" in '' | '[]') return 0 ;; esac
     id="$(printf '%s' "$body" | note_id_for "$marker")" || return 1
@@ -143,5 +145,4 @@ find_note_id() {
     fi
     page=$((page + 1))
   done
-  return 0
 }

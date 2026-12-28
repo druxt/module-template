@@ -33,15 +33,21 @@ keep_alive_minutes="${PREVIEW_KEEP_ALIVE_MINUTES:-55}"
 preview_label="${PREVIEW_LABEL:-Preview}"
 cloudflared_version="${CLOUDFLARED_VERSION:-2026.7.3}"
 
-marker="<!-- preview-live -->"
+# The note has a marker for the merge request, which a new preview edits, and
+# this one for the job. Another job's preview is not this job's to remove.
+own_marker="<!-- preview-live:${CI_JOB_ID:-local} -->"
 serve_pid=""
 tunnel_pid=""
+posted=""
 
 cleanup() {
   [ -n "$serve_pid" ] && kill "$serve_pid" 2>/dev/null || true
   [ -n "$tunnel_pid" ] && kill "$tunnel_pid" 2>/dev/null || true
   # The URL stops resolving the moment this job ends, so the note goes with it.
-  bash "$script_dir/delete-mr-note.sh" "$marker" 2>/dev/null || true
+  if [ -n "$posted" ]; then
+    bash "$script_dir/delete-mr-note.sh" "$own_marker" ||
+      echo "The preview note could not be removed; its link is dead." >&2
+  fi
 }
 trap cleanup EXIT
 trap 'cleanup; exit' INT TERM
@@ -84,6 +90,19 @@ echo "Serving ${preview_dir} on :${preview_port}"
 npx --yes serve -l "$preview_port" "$preview_dir" > /dev/null 2>&1 &
 serve_pid=$!
 
+answers() {
+  curl -sf -o /dev/null --max-time 5 "http://localhost:${preview_port}/"
+}
+for _ in $(seq 1 60); do
+  answers && break
+  kill -0 "$serve_pid" 2>/dev/null || break
+  sleep 1
+done
+if ! kill -0 "$serve_pid" 2>/dev/null || ! answers; then
+  echo "Nothing answers on :${preview_port}, so there is no preview to post." >&2
+  exit 1
+fi
+
 # cloudflared self-updates and restarts by default, which kills the tunnel
 # whose URL was already posted and quietly opens a new one somewhere else.
 export NO_AUTOUPDATE=true
@@ -106,8 +125,18 @@ if [ -z "$url" ]; then
   exit 1
 fi
 
+posted="yes"
 bash "$script_dir/post-live-preview-comment.sh" \
   "$url" "$keep_alive_minutes" "$preview_label"
 
 echo "Holding the tunnel for ${keep_alive_minutes} minutes."
-sleep "$(( keep_alive_minutes * 60 ))"
+ends_at=$(( SECONDS + keep_alive_minutes * 60 ))
+while [ "$SECONDS" -lt "$ends_at" ]; do
+  for pid in "$serve_pid" "$tunnel_pid"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "The server or the tunnel stopped, so the preview is over." >&2
+      exit 1
+    fi
+  done
+  sleep 5
+done

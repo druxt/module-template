@@ -9,11 +9,10 @@
  * application reads, so there is nothing to import.
  *
  * The SQLite override lives in `web/sites/default/settings.local.php`
- * (gitignored), not `settings.php`. This repo has no committed
- * `settings.php` at all — only `default.settings.php` — so this copies it
- * once and enables its already-present (but commented-out)
- * `settings.local.php` include; every subsequent `provision` run then only
- * ever touches the gitignored file.
+ * (gitignored). `settings.php` is gitignored too: each run copies it from
+ * `default.settings.php` and enables the commented-out `settings.local.php`
+ * include. Copied each time, because the installer writes the database it used
+ * after that include, and in a kept file that would win over a new `DB_FILE`.
  */
 
 declare(strict_types=1);
@@ -26,7 +25,7 @@ require_once __DIR__ . '/helpers.php';
 // Variables.
 // -----------------------------------------------------------------------------
 
-$db_file = resolve_env_value('DB_FILE', '/tmp/druxt-module-template-drupal-site.sqlite')[0];
+$db_file = database_file();
 
 // -----------------------------------------------------------------------------
 
@@ -37,10 +36,13 @@ echo PHP_EOL;
 
 TASK('Preparing web/sites/default/settings.php.');
 $settings_php = 'web/sites/default/settings.php';
-if (!file_exists($settings_php)) {
-  if (!copy('web/sites/default/default.settings.php', $settings_php)) {
-    FAIL('Unable to create %s from default.settings.php.', $settings_php);
-  }
+// Drupal takes the write permission off both once it is installed.
+@chmod(dirname($settings_php), 0755);
+if (file_exists($settings_php)) {
+  chmod($settings_php, 0644);
+}
+if (!copy('web/sites/default/default.settings.php', $settings_php)) {
+  FAIL('Unable to create %s from default.settings.php.', $settings_php);
 }
 $settings_contents = (string) file_get_contents($settings_php);
 $commented_include = "#\n# if (file_exists(\$app_root . '/' . \$site_path . '/settings.local.php')) {\n#   include \$app_root . '/' . \$site_path . '/settings.local.php';\n# }\n";
